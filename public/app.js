@@ -1,3 +1,4 @@
+import { feel, play, move, typewriter } from '/feel.js';
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -41,6 +42,7 @@ function dress() {
 }
 night.addEventListener('change', dress);
 dress();
+feel.sound = store.get('sound', true); feel.motion = store.get('motion', true);
 
 let toastTimer;
 function toast(text) {
@@ -203,18 +205,34 @@ function redrawBook(id) {
 }
 
 /* ---------- writing ---------- */
+const field = () => { const e = document.activeElement; return e?.matches('textarea,input:not([type=range],[type=file])') ? e : null; };
+// iPhone pushes the whole page up to make room for its keyboard and does not always bring it back.
+// Nothing here scrolls the page itself, so whenever no field is being typed in, its place is the top.
+function settle() {
+  for (const t of [0, 80, 300, 700]) setTimeout(() => { if (!field() && (window.scrollY || document.body.scrollTop)) { window.scrollTo(0, 0); document.body.scrollTop = 0; } }, t);
+}
+document.addEventListener('focusout', settle);
+window.visualViewport?.addEventListener('resize', () => { if (!field()) settle(); });
 function keyboardWatch(page) {
-  const vv = window.visualViewport, full = window.innerHeight;
+  const vv = window.visualViewport;
   const fit = () => {
-    const h = vv ? vv.height : window.innerHeight;
-    page.style.height = h + 'px'; page.style.top = (vv ? vv.offsetTop : 0) + 'px';
-    page.classList.toggle('typing', Math.max(full, window.innerHeight) - h > 120 && !page.classList.contains('full'));
+    // Being typed in is decided by the focus first: the height alone can stay wrong after the keyboard has gone.
+    const on = vv && page.contains(field()), full = Math.max(window.innerHeight, document.documentElement.clientHeight);
+    const up = on && full - vv.height > 120;
+    page.style.height = up ? vv.height + 'px' : ''; page.style.top = up ? vv.pageTop + 'px' : '';
+    page.classList.toggle('typing', !!up && !page.classList.contains('full'));
   };
+  const soon = () => setTimeout(fit, 30); // moving from the text to the page number is not leaving
   vv?.addEventListener('resize', fit); vv?.addEventListener('scroll', fit); fit();
+  page.addEventListener('focusin', soon); page.addEventListener('focusout', soon);
   // Pressing a typewriter key must not put the phone keyboard away.
   page.addEventListener('pointerdown', (e) => { if (e.target.closest('.strip button,.mk')) e.preventDefault(); });
   return () => { vv?.removeEventListener('resize', fit); vv?.removeEventListener('scroll', fit); };
 }
+// After saving, go back to the book instead of opening it again, so the phone's "back" never lands on the writing page.
+let here = location.hash, before = '';
+addEventListener('hashchange', () => { before = here; here = location.hash; });
+function replace(hash) { if (before === hash) history.back(); else { history.replaceState(null, '', hash); here = hash; route(); } }
 function write(bookId, kind, noteId) {
   const b = bookOf(bookId), old = noteId && S.notes.find((n) => n.id === noteId);
   if (!b || (noteId && !old)) return go('#/');
@@ -232,7 +250,7 @@ function write(bookId, kind, noteId) {
       <label class="pg"><span class="kindname"></span><span style="margin-left:auto">第</span><input id="page" inputmode="numeric" maxlength="6" value="${esc(pg)}" aria-label="頁碼"><span>頁</span></label>
       <textarea id="text" aria-label="內容" autocapitalize="off">${esc(val)}</textarea></div>
     ${keys('mk')}<div class="strip"><div class="art"></div>${keys('nkey')}</div></div>`;
-  const text = $('#text'), page = $('#page'), root = $('.write');
+  const text = $('#text'), page = $('#page'), root = $('.write'), fresh = noteId || newId(); // one id, so trying again never files it twice
   const mark = () => {
     $('.kindname').textContent = KIND[now];
     text.placeholder = now === 'quote' ? '把書裡的句子打在這裡' : '讀到哪裡？打一句';
@@ -243,20 +261,28 @@ function write(bookId, kind, noteId) {
   text.addEventListener('input', keep); page.addEventListener('input', keep);
   const off = keyboardWatch(root);
   leave = off;
+  typewriter(text, $('.onpaper'), $('.roll'));
+  play('feed'); move($('.onpaper'), [{ transform: 'translateY(46px)' }, { transform: 'none' }], { duration: 320, easing: 'steps(7)' });
   app.onact = async (act) => {
     if (act === 'flip') { now = now === 'short' ? 'quote' : 'short'; mark(); return; }
     if (act === 'topage') { page.focus(); page.select(); return; }
     if (act === 'drop') {
       if ((await ask('要刪掉這一則嗎？刪了就找不回來。', [['yes', '刪掉'], ['', '留著']])) !== 'yes') return;
-      await call('notes/' + noteId, 'DELETE'); S.notes = S.notes.filter((n) => n.id !== noteId); keepState(); store.del(dk); go(`#/book/${bookId}`); return;
+      await call('notes/' + noteId, 'DELETE'); S.notes = S.notes.filter((n) => n.id !== noteId); keepState(); store.del(dk); replace(`#/book/${bookId}`); return;
     }
     if (act === 'type') {
       if (!text.value.trim()) { toast('先打一句話'); text.focus(); return; }
-      await saveNote({ id: noteId || newId(), book_id: bookId, kind: now, page: page.value.trim(), text: text.value, created_at: old?.created_at || Date.now() });
-      store.del(dk);
-      const p = parseInt(page.value, 10);
-      if (!old && b.status === 'reading' && p > b.page) await saveBook({ ...bookOf(bookId), page: p }).catch(() => {});
-      view.sub[bookId] = now; toast('記下了'); go(`#/book/${bookId}`);
+      const p = parseInt(page.value, 10), sheet = $('.onpaper'), sent = text.value;
+      document.activeElement?.blur(); root.classList.add('busy');
+      play('pull'); move(sheet, [{ transform: 'none' }, { transform: 'translateY(-26px)' }], { duration: 240, fill: 'forwards' });
+      try {
+        await Promise.all([
+          saveNote({ id: fresh, book_id: bookId, kind: now, page: page.value.trim(), text: sent, created_at: old?.created_at || Date.now() }),
+          !old && b.status === 'reading' && p > b.page ? saveBook({ ...bookOf(bookId), page: p }).catch(() => {}) : 0,
+        ]);
+      } catch (x) { root.classList.remove('busy'); sheet.getAnimations().forEach((a) => a.cancel()); throw x; }
+      store.del(dk); view.sub[bookId] = now; toast('記下了');
+      if (root.isConnected) replace(`#/book/${bookId}`);
     }
   };
 }
@@ -271,15 +297,21 @@ function essay(id) {
   const text = $('#text'), len = () => { $('#len').textContent = text.value.trim() ? `${[...text.value.trim()].length} 字` : ''; };
   len();
   text.addEventListener('input', () => { len(); if (text.value === (old?.text ?? '')) store.del(dk); else store.set(dk, text.value); });
-  leave = keyboardWatch($('.write'));
+  const root = $('.write'), fresh = old?.id || newId();
+  leave = keyboardWatch(root);
+  typewriter(text, $('.sheetbox .in'));
   app.onact = async (act) => {
     if (act !== 'type') return;
+    document.activeElement?.blur();
     if (!text.value.trim()) {
       if (!old) return toast('還沒有內容');
       if ((await ask('內容是空的，要刪掉這篇心得嗎？', [['yes', '刪掉'], ['', '留著']])) !== 'yes') return;
       await call('notes/' + old.id, 'DELETE'); S.notes = S.notes.filter((n) => n.id !== old.id); keepState();
-    } else await saveNote({ id: old?.id || newId(), book_id: id, kind: 'essay', page: '', text: text.value, created_at: old?.created_at || Date.now() });
-    store.del(dk); view.sub[id] = 'essay'; toast('存好了'); go(`#/book/${id}`);
+    } else {
+      play('pull'); root.classList.add('busy');
+      try { await saveNote({ id: fresh, book_id: id, kind: 'essay', page: '', text: text.value, created_at: old?.created_at || Date.now() }); } finally { root.classList.remove('busy'); }
+    }
+    store.del(dk); view.sub[id] = 'essay'; toast('存好了'); if (root.isConnected) replace(`#/book/${id}`);
   };
 }
 
@@ -477,6 +509,7 @@ function settings() {
     <div class="sec" style="display:flex;justify-content:space-between;border:0;padding:0;margin-top:18px"><label for="lh">行距</label><span id="lhn" style="font-weight:500">${LEAD_NAMES[look.lead]}</span></div>
     <div style="display:flex;align-items:center;gap:14px"><span aria-hidden="true" style="font-size:15px">密</span><input id="lh" type="range" min="0" max="4" step="1" value="${look.lead}"><span aria-hidden="true" style="font-size:15px">鬆</span></div>
     <div class="sec" style="margin-top:14px">外觀</div><div id="th">${THEMES.map(([k, t, n]) => `<button class="opt" data-act="theme" data-v="${k}" aria-pressed="${look.theme === k}"><span class="bx" aria-hidden="true">${look.theme === k ? 'X' : ''}</span><span>${t}</span><small>${n}</small></button>`).join('')}</div>
+    <div class="sec">手感</div>${[['sound', '打字和按鍵聲', '手機靜音時不會響'], ['motion', '打字和按鍵動畫', '']].map(([k, t, n]) => `<button class="opt" data-act="feel" data-v="${k}" aria-pressed="${feel[k]}"><span class="bx" aria-hidden="true">${feel[k] ? 'X' : ''}</span><span>${t}</span><small>${n}</small></button>`).join('')}
     ${mine() ? '' : '<div class="sec">編輯</div><a class="opt" style="text-decoration:none" href="#/login"><span></span><span>我是書櫃主人</span><small>登入</small></a><!--'}<div class="sec">資料</div><label class="opt" style="cursor:pointer"><span class="bx" style="border:0;width:0;margin-right:-14px"></span><span>匯入備份或 Notion 紀錄</span><small>選檔案</small><input type="file" id="imp" accept=".json,application/json" hidden></label>
     <button class="opt" data-act="export"><span class="bx" style="border:0;width:0;margin-right:-14px"></span><span>匯出備份</span><small>${S.books.length} 本、${S.notes.length} 則</small></button>
     <button class="opt" data-act="out"><span class="bx" style="border:0;width:0;margin-right:-14px"></span><span>登出</span></button>${mine() ? '' : '-->'}</div></div>`;
@@ -534,6 +567,7 @@ function login() {
 }
 function go(hash) { if (location.hash === hash || (hash === '#/' && !location.hash)) route(); else location.hash = hash; }
 function route() {
+  field()?.blur(); settle();
   leave?.(); leave = null; app.onact = null;
   if (S.claimed === false) return login();
   const [page, a, b, c] = location.hash.replace(/^#\/?/, '').split('/');
@@ -547,6 +581,7 @@ app.addEventListener('click', async (e) => {
   try {
     if (act === 'enter') return;
     if (act === 'reload') return location.reload();
+    if (act === 'feel') { feel[v] = !feel[v]; store.set(v, feel[v]); el.setAttribute('aria-pressed', feel[v]); el.querySelector('.bx').textContent = feel[v] ? 'X' : ''; if (feel[v]) setTimeout(() => play('bell'), 120); return; }
     if (act === 'mode') { view.mode = v; view.top = 0; store.set('mode', v); return shelf(); }
     if (act === 'tab') { view.tab = v; view.top = 0; return shelf(); }
     if (act === 'find') { view.find = !view.find; if (!view.find) view.q = ''; shelf(); return $('#q')?.focus(); }
@@ -554,10 +589,10 @@ app.addEventListener('click', async (e) => {
     if (id) {
       const b = bookOf(id);
       if (act === 'sub') { view.sub[id] = v; return redrawBook(id); }
-      if (act === 'rate') { await saveBook({ ...b, rating: b.rating === +v ? 0 : +v }); return redrawBook(id); }
+      if (act === 'rate') { await saveBook({ ...b, rating: b.rating === +v ? 0 : +v }); redrawBook(id); app.querySelectorAll('[data-act=rate]').forEach((x, i) => { if (i < bookOf(id).rating) move(x, [{ transform: 'scale(.6)' }, { transform: 'scale(1.25)' }, { transform: 'none' }], { duration: 260, delay: i * 45 }); }); return; }
       if (act === 'status') {
         const s = await ask(Object.entries(STATUS).map(([k, t]) => `<button class="opt" value="${k}"><span class="bx" aria-hidden="true">${b.status === k ? 'X' : ''}</span><span>${t}</span></button>`).join(''), [['', '不改']]);
-        if (s && s !== b.status) { await saveBook(withStatus(b, s)); redrawBook(id); }
+        if (s && s !== b.status) { await saveBook(withStatus(b, s)); redrawBook(id); play('stamp'); move($('[data-act=status]'), [{ transform: 'scale(1.7)', opacity: 0 }, { transform: 'scale(.94)', opacity: 1, offset: 0.7 }, { transform: 'none' }], { duration: 300, easing: 'ease-in' }); }
         return;
       }
     }
@@ -568,7 +603,7 @@ app.addEventListener('click', async (e) => {
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 (async () => {
   if (S.books.length) route();
-  try { const fresh = await refresh(); if (!app.firstChild || (fresh && !/#\/(write|essay|edit|new|scan)/.test(location.hash))) route(); } catch (e) {
+  try { const fresh = await refresh(); if (!app.firstChild || (fresh && (($('#login') && S.owner) || (!$('#login') && !/#\/(write|essay|edit|new|scan)/.test(location.hash))))) route(); } catch (e) {
     if (!app.firstChild) { app.innerHTML = `<div class="empty pad">${esc(e.message)}<div class="btns"><button class="btn" data-act="reload">再試一次</button></div></div>`; }
   }
 })();
