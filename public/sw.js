@@ -1,5 +1,5 @@
 // Only the shell is kept here (never anything under /api/). Code: network first. Pictures, font, scanner: cache first.
-const NAME = 'desk-v7';
+const NAME = 'desk-v8';
 self.addEventListener('install', (e) => e.waitUntil(caches.open(NAME).then((c) => c.addAll(['/', '/app.css', '/app.js', '/feel.js', '/first.js', '/img/carriage.webp', '/img/carriage-d.webp', '/img/bar.webp', '/img/bar-d.webp', '/img/hammer.webp', '/img/guide.webp'])).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n !== NAME).map((n) => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {

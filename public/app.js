@@ -29,7 +29,8 @@ let view = { tab: 'all', mode: store.get('mode', 'shelf'), q: '', find: false, y
 let leave = null; // what the current page must put away when it closes
 
 /* ---------- look ---------- */
-const SIZES = [0.86, 0.93, 1, 1.15, 1.32], SIZE_NAMES = ['小', '稍小', '標準', '大', '特大'];
+// Settings run from -2 to 4; 2 is the standard size.
+const SIZES = { '-2': 0.68, '-1': 0.77, 0: 0.86, 1: 0.93, 2: 1, 3: 1.15, 4: 1.32 }, SIZE_NAMES = { '-2': '最小', '-1': '更小', 0: '小', 1: '稍小', 2: '標準', 3: '大', 4: '特大' };
 const LEADS = [0.8, 0.9, 1, 1.15, 1.35], LEAD_NAMES = ['緊', '稍緊', '標準', '寬', '特寬'];
 const look = { size: store.get('size', 2), lead: store.get('lead', 2), theme: store.get('theme', 'auto') };
 const night = matchMedia('(prefers-color-scheme: dark)');
@@ -119,12 +120,12 @@ function label(title, author) {
   const t = parts(title)[0], whole = (x, w, big, least) => { for (let k = big; k >= least; k -= 0.5) if (linesOf(x, w / k) === 1) return k; return big; };
   for (const [tall, w, h, sizes] of [[false, 66, 68, [15, 14, 13, 12]], [true, 72, 102, [14, 13, 12, 11, 10, 9, 8]]]) {
     for (const k of sizes) {
-      if (k > 13 && [...t].length === 5 && linesOf(t, w / k) > 1) continue; // five characters look better whole than as 2 + 3
-      const a = whole(author, w, Math.min(12, k - 0.5), 9.5);
+      if (k > 13 && linesOf(t, w / k) > linesOf(t, w / 13)) continue; // a little smaller rather than one line more
+      const a = whole(author, w, Math.min(10, k * 0.74), 8);
       if (linesOf(t, w / k) * k * 1.3 + (author ? linesOf(author, w / a) * a * 1.3 + 3 : 0) <= h) return [t, k, a, tall];
     }
   }
-  return [t, 8, 7.5, true];
+  return [t, 8, 6, true];
 }
 function volume(b, text = true) {
   const [t, size, small, tall] = text ? label(b.title, b.author) : [];
@@ -218,7 +219,7 @@ function letter(b) {
   }
   const last = lastMonth(b), mid = b.status === 'done' && last ? last.slice(2).replace('-', '.') : b.status === 'reading' && b.page ? 'p.' + b.page : md(b.created_at);
   const facts = [b.publisher, b.pub_year, b.category].filter(Boolean).join('，');
-  return `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><div style="min-width:0"><h1 class="${parts(b.title)[0].length > 18 ? 'long' : ''}">${titled(b.title)}</h1><div style="font-size:1.06rem;line-height:1.6" class="dim">${esc(b.author)}</div></div>
+  return `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><div style="min-width:0"><h1 class="${parts(b.title)[0].length > 18 ? 'long' : ''}">${titled(b.title)}</h1><div style="font-size:.92rem;line-height:1.6" class="dim">${esc(b.author)}</div></div>
       <button class="pm" data-act="status" ${mine() ? '' : 'disabled'} aria-label="狀態：${STATUS[b.status]}${mine() ? '，點一下更改' : ''}">${postmark(STATUS[b.status], mid, b.status === 'reading')}</button></div>
     <div class="stars" role="group" aria-label="評分">${[1, 2, 3, 4, 5].map((i) => `<button data-act="rate" ${mine() ? '' : 'disabled'} data-v="${i}" aria-label="${i} 顆星" aria-pressed="${b.rating >= i}">${star(b.rating >= i)}</button>`).join('')}</div>
     ${facts || b.orig_title ? `<div class="meta">${esc(facts)}${facts && b.orig_title ? '<br>' : ''}${esc([b.orig_title, b.orig_author].filter(Boolean).join('，'))}</div>` : ''}
@@ -543,7 +544,7 @@ function settings() {
   app.innerHTML = `<div class="scroll pad"><div class="topbar"><a class="link" href="#/">← 書櫃</a></div><h1 style="padding:2px calc(20*var(--u)) 12px;line-height:0">${word('set', '設定', 46)}</h1>
     ${paper('card', '<div style="padding:20px 26px;min-height:130px"><div class="dim" style="font-size:.94rem">01.02  p.48</div><div class="note" style="border:0;padding:0"><span class="t">寫信給自己，也是種陪伴。讀到喜歡的地方就停下來，記一句，之後翻到還會想起那天。</span></div></div>', 'form').replace('class="paper form"', 'class="paper" style="margin:0 calc(16*var(--u))"')}
     <div style="padding:10px calc(24*var(--u)) 60px"><div class="sec" style="display:flex;justify-content:space-between;border:0;padding:0;margin-top:18px"><label for="fs">字體大小</label><span id="fsn" style="font-weight:500">${SIZE_NAMES[look.size]}</span></div>
-    <div style="display:flex;align-items:center;gap:14px"><span aria-hidden="true" style="font-size:15px">字</span><input id="fs" type="range" min="0" max="4" step="1" value="${look.size}"><span aria-hidden="true" style="font-size:28px">字</span></div>
+    <div style="display:flex;align-items:center;gap:14px"><span aria-hidden="true" style="font-size:15px">字</span><input id="fs" type="range" min="-2" max="4" step="1" value="${look.size}"><span aria-hidden="true" style="font-size:28px">字</span></div>
     <div class="sec" style="display:flex;justify-content:space-between;border:0;padding:0;margin-top:18px"><label for="lh">行距</label><span id="lhn" style="font-weight:500">${LEAD_NAMES[look.lead]}</span></div>
     <div style="display:flex;align-items:center;gap:14px"><span aria-hidden="true" style="font-size:15px">密</span><input id="lh" type="range" min="0" max="4" step="1" value="${look.lead}"><span aria-hidden="true" style="font-size:15px">鬆</span></div>
     <div class="sec" style="margin-top:14px">外觀</div><div id="th">${THEMES.map(([k, t, n]) => `<button class="opt" data-act="theme" data-v="${k}" aria-pressed="${look.theme === k}"><span class="bx" aria-hidden="true">${look.theme === k ? 'X' : ''}</span><span>${t}</span><small>${n}</small></button>`).join('')}</div>
@@ -641,10 +642,30 @@ app.addEventListener('click', async (e) => {
 });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+// The first screen is shown only when it is whole: the latest data, then its lettering, pictures and covers.
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+function picture(src) { return new Promise((ok) => { const i = new Image(); i.onload = i.onerror = ok; i.src = src; }); }
+async function whole() {
+  await new Promise((ok) => setTimeout(ok, 30)); // let the page ask for what it needs
+  const root = getComputedStyle(document.documentElement), seen = (e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
+  const art = ['--wall', '--bar', '--plank', '--sheet', '--b-red', '--b-olive', '--b-navy', '--b-brown', '--b-black'].map((v) => /url\("?([^")]+)/.exec(root.getPropertyValue(v))?.[1]).filter(Boolean);
+  const words = [...app.querySelectorAll('.w')].filter(seen).map((e) => { const c = getComputedStyle(e); return /url\("?([^")]+)/.exec(`${c.maskImage} ${c.webkitMaskImage} ${c.backgroundImage}`)?.[1]; }).filter(Boolean);
+  const covers = [...app.querySelectorAll('img')].filter((i) => !i.complete && seen(i)).map((i) => new Promise((ok) => { i.addEventListener('load', ok); i.addEventListener('error', ok); }));
+  await Promise.all([document.fonts?.ready, ...[...new Set([...art, ...words])].map(picture), ...covers]);
+}
 (async () => {
-  if (S.books.length) { route(); splash.className = ''; }
-  try { const fresh = await refresh(); if (!app.firstChild || (fresh && (($('#login') && S.owner) || (!$('#login') && !/#\/(write|essay|edit|new|scan)/.test(location.hash))))) route(); } catch (e) {
-    if (!app.firstChild) { app.innerHTML = `<div class="empty pad">${esc(e.message)}<div class="btns"><button class="btn" data-act="reload">再試一次</button></div></div>`; }
+  const asked = refresh();
+  let late = false;
+  try {
+    // With an earlier copy on the phone there is something to show when the network is hopeless; without one, wait it out.
+    late = S.books.length ? await Promise.race([asked.then(() => false), pause(8000).then(() => true)]) : (await asked, false);
+    route();
+    if (late) toast('網路有點慢，先看上次的資料');
+  } catch (e) {
+    if (S.books.length) { route(); toast(e.message + '，先看上次的資料'); }
+    else app.innerHTML = `<div class="empty pad">${esc(e.message)}<div class="btns"><button class="btn" data-act="reload">再試一次</button></div></div>`;
   }
+  await Promise.race([whole().catch(() => {}), pause(4000)]); // one cover on a slow site must not hold up the rest
   splash.className = '';
+  if (late) asked.then((fresh) => { if (fresh && !$('#login') && !/#\/(write|essay|edit|new|scan)/.test(location.hash)) route(); }, () => {});
 })();
