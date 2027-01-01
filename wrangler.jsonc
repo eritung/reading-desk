@@ -3,6 +3,8 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  // Variables typed into the dashboard survive the next deploy.
+  "keep_vars": true,
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"], "not_found_handling": "single-page-application" },
   // No database_id on purpose: the first deploy creates the database.
   "d1_databases": [{ "binding": "DB", "database_name": "reading-desk" }],

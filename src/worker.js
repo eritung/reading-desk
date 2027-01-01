@@ -103,7 +103,8 @@ async function login(req, env, url) {
 async function api(req, env) {
   const url = new URL(req.url), path = url.pathname.slice(5), method = req.method;
   // Without a password nothing is served: an address on workers.dev is open to anyone who finds it.
-  if (!env.APP_PASSWORD || env.APP_PASSWORD.length < 8) throw new Bad('還沒設定密碼。請到 Cloudflare 的 Settings → Variables and Secrets 新增 APP_PASSWORD（至少 8 個字）。', 503);
+  if (!env.APP_PASSWORD) throw new Bad('這個 app 還讀不到 APP_PASSWORD。請到 Cloudflare 這個 Worker 的 Settings → Variables and Secrets 新增（不是 Build 裡的變數），名稱要完全一樣，存檔後按 Deploy。', 503);
+  if (env.APP_PASSWORD.length < 8) throw new Bad('讀到 APP_PASSWORD 了，但是太短，至少要 8 個字。請改長一點再按 Deploy。', 503);
   await ensure(env.DB);
   const db = env.DB;
   if (path === 'login' && method === 'POST') return login(req, env, url);
