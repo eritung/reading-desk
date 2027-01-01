@@ -67,10 +67,16 @@ async function call(path, method = 'GET', data) {
 // The little typewriter that types while you wait. Six characters, one for each step of its carriage.
 const waiting = (six) => `<div class="ld" role="status" aria-label="${six}"><div class="car"><div class="sheet"><p>${[...six].map((c) => `<span>${c}</span>`).join('')}</p></div><div class="roll art"></div></div><div class="guide"></div><div class="hammer"></div><div class="front"></div></div>`;
 const splash = document.getElementById('splash');
+// Once the typewriter has begun it is allowed to finish its line (the sixth character lands at 1.5 s).
+async function typed(ms = 2000) {
+  const run = splash.querySelector('.car')?.getAnimations?.()[0];
+  const left = run ? ms - (run.currentTime ?? 0) : 0;
+  if (left > 0) await new Promise((ok) => setTimeout(ok, left));
+}
 // Covers the page while something slow goes on. Quick things finish before it ever shows.
 async function during(six, job, after = 250) {
   const t = setTimeout(() => { splash.innerHTML = waiting(six); splash.className = 'on'; }, after);
-  try { return await job; } finally { clearTimeout(t); splash.className = ''; }
+  try { const out = await job; if (splash.className) await typed(after < 500 ? 2000 : 1000); return out; } finally { clearTimeout(t); splash.className = ''; }
 }
 const keepState = () => store.set('state', S);
 async function refresh() {
@@ -665,7 +671,7 @@ async function whole() {
     if (S.books.length) { route(); toast(e.message + '，先看上次的資料'); }
     else app.innerHTML = `<div class="empty pad">${esc(e.message)}<div class="btns"><button class="btn" data-act="reload">再試一次</button></div></div>`;
   }
-  await Promise.race([whole().catch(() => {}), pause(4000)]); // one cover on a slow site must not hold up the rest
+  await Promise.all([typed(), Promise.race([whole().catch(() => {}), pause(4000)])]); // one cover on a slow site must not hold up the rest
   splash.className = '';
   if (late) asked.then((fresh) => { if (fresh && !$('#login') && !/#\/(write|essay|edit|new|scan)/.test(location.hash)) route(); }, () => {});
 })();
