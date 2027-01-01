@@ -43,6 +43,8 @@ function dress() {
 night.addEventListener('change', dress);
 dress();
 feel.sound = store.get('sound', true); feel.motion = store.get('motion', true);
+const still = () => document.documentElement.toggleAttribute('data-still', !feel.motion);
+still();
 
 let toastTimer;
 function toast(text) {
@@ -60,6 +62,14 @@ async function call(path, method = 'GET', data) {
   if (res.status === 401 && path !== 'login') { S.owner = false; login(); throw new Error('請重新登入'); }
   if (!res.ok) throw Object.assign(new Error(out.error || '出了點問題'), { status: res.status });
   return out;
+}
+// The little typewriter that types while you wait. Six characters, one for each step of its carriage.
+const waiting = (six) => `<div class="ld" role="status" aria-label="${six}"><div class="car"><div class="sheet"><p>${[...six].map((c) => `<span>${c}</span>`).join('')}</p></div><div class="roll art"></div></div><div class="guide"></div><div class="hammer"></div><div class="front"></div></div>`;
+const splash = document.getElementById('splash');
+// Covers the page while something slow goes on. Quick things finish before it ever shows.
+async function during(six, job, after = 250) {
+  const t = setTimeout(() => { splash.innerHTML = waiting(six); splash.className = 'on'; }, after);
+  try { return await job; } finally { clearTimeout(t); splash.className = ''; }
 }
 const keepState = () => store.set('state', S);
 async function refresh() {
@@ -88,13 +98,39 @@ const plainTitle = (t) => t.toLowerCase().replaceAll('臺', '台').replace(/[\s\
 /* ---------- pieces ---------- */
 const COLORS = ['red', 'olive', 'navy', 'brown', 'black'];
 const colorOf = (id) => COLORS[[...id].reduce((t, c) => (t * 31 + c.charCodeAt(0)) >>> 0, 7) % 5];
+// "主標：副標" in two parts. A short first part such as "心流" still stands on its own.
+function parts(title) {
+  const m = /^(.{2,}?[！？!?]?)\s*[：:]\s*(.+)$/u.exec(title);
+  return m && [...title].length > 10 ? [m[1], m[2]] : [title, ''];
+}
+const titled = (t) => { const [a, z] = parts(t); return `<b>${esc(a)}</b>${z ? `<em>${esc(z)}</em>` : ''}`; };
+// How many lines a text takes when one Chinese character is one wide. Words of Latin letters are not broken unless they must be.
+function linesOf(text, width) {
+  let n = 1, x = 0;
+  for (const w of text.match(/[A-Za-z0-9'’.\-]+|\s+|./gu) || []) {
+    const len = /^[A-Za-z0-9]/.test(w) ? w.length * 0.62 : /^\s/.test(w) ? 0.4 : 1;
+    if (x + len > width && x) { n++; x = 0; }
+    if (len > width) { n += Math.ceil(len / width) - 1; x = len % width; } else x += len;
+  }
+  return n;
+}
+// The largest lettering with which title and author both fit the label whole; a long pair gets the taller label.
+function label(title, author) {
+  const t = parts(title)[0], whole = (x, w, big, least) => { for (let k = big; k >= least; k -= 0.5) if (linesOf(x, w / k) === 1) return k; return big; };
+  for (const [tall, w, h, sizes] of [[false, 66, 68, [15, 14, 13, 12]], [true, 72, 102, [14, 13, 12, 11, 10, 9, 8]]]) {
+    for (const k of sizes) {
+      if (k > 13 && [...t].length === 5 && linesOf(t, w / k) > 1) continue; // five characters look better whole than as 2 + 3
+      const a = whole(author, w, Math.min(12, k - 0.5), 9.5);
+      if (linesOf(t, w / k) * k * 1.3 + (author ? linesOf(author, w / a) * a * 1.3 + 3 : 0) <= h) return [t, k, a, tall];
+    }
+  }
+  return [t, 8, 7.5, true];
+}
 function volume(b, text = true) {
-  let t = b.title;
-  if (t.length > 16) t = t.split(/[：:]/)[0];
-  const n = t.length, size = n <= 4 ? 15 : n <= 5 ? 13 : n <= 10 ? 12.5 : n <= 16 ? 12 : 10.5;
+  const [t, size, small, tall] = text ? label(b.title, b.author) : [];
   const src = b.cover.startsWith('photo:') ? `/api/cover/${b.id}?${b.cover.slice(6)}` : b.cover;
   const cover = src ? `<img class="cv" src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="gut"></span>` : '';
-  return `<span class="vol"><span class="art" style="background-image:var(--b-${colorOf(b.id)})"></span>${text ? `<span class="lab" style="--t:${size}"><b>${esc(t)}</b><span>${esc(b.author)}</span></span>` : ''}${cover}</span>`;
+  return `<span class="vol"><span class="art" style="background-image:var(--b-${colorOf(b.id)})"></span>${text ? `<span class="lab${tall ? ' tall' : ''}" style="--t:${size};--a:${small}"><b>${esc(t)}</b><span>${esc(b.author)}</span></span>` : ''}${cover}</span>`;
 }
 // A cover that will not load gives way to the plain cloth book underneath.
 document.addEventListener('error', (e) => { if (e.target.matches?.('img.cv')) { e.target.nextElementSibling?.remove(); e.target.remove(); } }, true);
@@ -136,7 +172,7 @@ function shelfBody() {
     const lines = list.map((b) => {
       const n = S.notes.filter((x) => x.book_id === b.id).length;
       const when = b.status === 'done' ? lastMonth(b).replace('-', '.') : b.status === 'reading' && b.page ? 'p.' + b.page : '';
-      return `<a class="li" href="#/book/${b.id}">${volume(b, false)}<span class="m"><b>${esc(b.title)}</b><i>${esc(b.author)}${n ? `，${n} 則紀錄` : ''}</i></span><span class="s"><span class="${b.status === 'reading' ? 'red' : ''}">${STATUS[b.status]}</span><i>${when}</i></span></a>`;
+      return `<a class="li" href="#/book/${b.id}">${volume(b, false)}<span class="m">${titled(b.title)}<i>${esc(b.author)}${n ? `，${n} 則紀錄` : ''}</i></span><span class="s"><span class="${b.status === 'reading' ? 'red' : ''}">${STATUS[b.status]}</span><i>${when}</i></span></a>`;
     });
     // A dozen to a sheet, so the paper is never stretched out of shape.
     let sheets = '';
@@ -182,7 +218,7 @@ function letter(b) {
   }
   const last = lastMonth(b), mid = b.status === 'done' && last ? last.slice(2).replace('-', '.') : b.status === 'reading' && b.page ? 'p.' + b.page : md(b.created_at);
   const facts = [b.publisher, b.pub_year, b.category].filter(Boolean).join('，');
-  return `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><div style="min-width:0"><h1 class="${b.title.length > 18 ? 'long' : ''}">${esc(b.title)}</h1><div style="font-size:1.06rem;line-height:1.6" class="dim">${esc(b.author)}</div></div>
+  return `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><div style="min-width:0"><h1 class="${parts(b.title)[0].length > 18 ? 'long' : ''}">${titled(b.title)}</h1><div style="font-size:1.06rem;line-height:1.6" class="dim">${esc(b.author)}</div></div>
       <button class="pm" data-act="status" ${mine() ? '' : 'disabled'} aria-label="狀態：${STATUS[b.status]}${mine() ? '，點一下更改' : ''}">${postmark(STATUS[b.status], mid, b.status === 'reading')}</button></div>
     <div class="stars" role="group" aria-label="評分">${[1, 2, 3, 4, 5].map((i) => `<button data-act="rate" ${mine() ? '' : 'disabled'} data-v="${i}" aria-label="${i} 顆星" aria-pressed="${b.rating >= i}">${star(b.rating >= i)}</button>`).join('')}</div>
     ${facts || b.orig_title ? `<div class="meta">${esc(facts)}${facts && b.orig_title ? '<br>' : ''}${esc([b.orig_title, b.orig_author].filter(Boolean).join('，'))}</div>` : ''}
@@ -248,7 +284,7 @@ function write(bookId, kind, noteId) {
   };
   app.innerHTML = `<div class="write"><div class="topbar pad"><a class="link" href="#/book/${bookId}">← 放回信封</a>${old ? '<button class="link u" data-act="drop">刪掉這則</button>' : ''}</div>
     <div class="mach art"></div>${CARRIAGE}
-    <div class="onpaper"><div class="hd"><span>${esc(b.title)}</span><span>${md(old?.created_at || Date.now())}</span></div>
+    <div class="onpaper"><div class="hd"><span>${esc(parts(b.title)[0])}</span><span>${md(old?.created_at || Date.now())}</span></div>
       <label class="pg"><span class="kindname"></span><span style="margin-left:auto">第</span><input id="page" inputmode="numeric" maxlength="6" value="${esc(pg)}" aria-label="頁碼"><span>頁</span></label>
       <textarea id="text" aria-label="內容" autocapitalize="off">${esc(val)}</textarea></div>
     ${keys('mk')}<div class="strip"><div class="art"></div>${keys('nkey')}</div></div>`;
@@ -278,10 +314,10 @@ function write(bookId, kind, noteId) {
       document.activeElement?.blur(); root.classList.add('busy');
       play('pull'); move(sheet, [{ transform: 'none' }, { transform: 'translateY(-26px)' }], { duration: 240, fill: 'forwards' });
       try {
-        await Promise.all([
+        await during('正在收進信封', Promise.all([
           saveNote({ id: fresh, book_id: bookId, kind: now, page: page.value.trim(), text: sent, created_at: old?.created_at || Date.now() }),
           !old && b.status === 'reading' && p > b.page ? saveBook({ ...bookOf(bookId), page: p }).catch(() => {}) : 0,
-        ]);
+        ]), 700);
       } catch (x) { root.classList.remove('busy'); sheet.getAnimations().forEach((a) => a.cancel()); throw x; }
       store.del(dk); view.sub[bookId] = now; toast('記下了');
       if (root.isConnected) replace(`#/book/${bookId}`);
@@ -293,7 +329,7 @@ function essay(id) {
   if (!b) return go('#/');
   const old = notesOf(id, 'essay')[0], dk = `draft:${id}:essay`;
   app.innerHTML = `<div class="write full"><div class="topbar pad"><a class="link" href="#/book/${id}">← 放回信封</a><span class="dim" id="len"></span></div>
-    ${CARRIAGE}<div class="paper sheetbox"><div class="art" style="background-image:var(--album)"></div><div class="in"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:8px"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(b.title)}</span>${word('essay', '長心得', 26)}</div>
+    ${CARRIAGE}<div class="paper sheetbox"><div class="art" style="background-image:var(--album)"></div><div class="in"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:8px"><span>${esc(parts(b.title)[0])}</span>${word('essay', '長心得', 26)}</div>
     <textarea id="text" aria-label="長心得" placeholder="讀完之後，你在想什麼？">${esc(store.get(dk) ?? old?.text ?? '')}</textarea></div></div>
     <div class="strip"><div class="art"></div><button class="nkey" data-act="type" style="left:calc(121*var(--u));width:calc(148*var(--u))">${word('save', '存檔', 27)}</button></div></div>`;
   const text = $('#text'), len = () => { $('#len').textContent = text.value.trim() ? `${[...text.value.trim()].length} 字` : ''; };
@@ -311,7 +347,7 @@ function essay(id) {
       await call('notes/' + old.id, 'DELETE'); S.notes = S.notes.filter((n) => n.id !== old.id); keepState();
     } else {
       play('pull'); root.classList.add('busy');
-      try { await saveNote({ id: fresh, book_id: id, kind: 'essay', page: '', text: text.value, created_at: old?.created_at || Date.now() }); } finally { root.classList.remove('busy'); }
+      try { await during('正在收進信封', saveNote({ id: fresh, book_id: id, kind: 'essay', page: '', text: text.value, created_at: old?.created_at || Date.now() }), 700); } finally { root.classList.remove('busy'); }
     }
     store.del(dk); view.sub[id] = 'essay'; toast('存好了'); if (root.isConnected) replace(`#/book/${id}`);
   };
@@ -393,7 +429,7 @@ async function found(isbn) {
   app.onact = (act) => { if (act === 'again') scan(); };
   const own = S.books.find((b) => b.isbn === isbn);
   if (own) { toast('這本已經在書櫃裡'); return go(`#/book/${own.id}`); }
-  const out = $('#out'); out.innerHTML = '<div class="empty" role="status">正在翻國家圖書館的目錄…</div>';
+  const out = $('#out'); out.innerHTML = `<div style="padding-top:34px">${waiting('正在查這本書')}<p class="dim" style="text-align:center;padding-top:14px">國家圖書館有時候要等幾秒</p></div>`;
   let r;
   try { r = await call('lookup?isbn=' + isbn); } catch (e) { r = { book: null, sources: [], error: e.message }; }
   if (!out.isConnected) return;
@@ -524,11 +560,13 @@ function settings() {
       if (d?.app !== 'reading' || !Array.isArray(d.books)) throw new Error('這不是讀書桌的備份檔');
       const same = d.books.filter((b) => bookOf(b.id)).length;
       if ((await ask(`檔案裡有 ${d.books.length} 本書、${d.notes.length} 則紀錄。${same ? `<br>其中 ${same} 本書櫃裡已經有，會用檔案裡的內容蓋過去。` : ''}`, [['yes', '匯入'], ['', '取消']])) !== 'yes') return;
-      toast('匯入中…');
-      const r = await call('import', 'POST', { books: d.books, notes: d.notes });
-      const c = Object.entries(d.covers || {});
-      for (let i = 0; i < c.length; i += 8) await call('import', 'POST', { books: [], notes: [], covers: Object.fromEntries(c.slice(i, i + 8)) });
-      await refresh(); toast(`匯入 ${r.books} 本書、${r.notes} 則紀錄`); go('#/');
+      const r = await during('正在收進書櫃', (async () => {
+        const done = await call('import', 'POST', { books: d.books, notes: d.notes });
+        const c = Object.entries(d.covers || {});
+        for (let i = 0; i < c.length; i += 8) await call('import', 'POST', { books: [], notes: [], covers: Object.fromEntries(c.slice(i, i + 8)) });
+        await refresh(); return done;
+      })());
+      toast(`匯入 ${r.books} 本書、${r.notes} 則紀錄`); go('#/');
     } catch (x) { toast(x.message); }
   });
   app.onact = async (act, v) => {
@@ -564,7 +602,7 @@ function login() {
     e.preventDefault(); const k = $('.key'), f = new FormData(e.target);
     if (first && f.get('p') !== f.get('p2')) { $('#why').textContent = '兩次打的不一樣'; return; }
     k.disabled = true;
-    try { await call(first ? 'setup' : 'login', 'POST', { password: f.get('p') }); await refresh(); go(/^#\/login/.test(location.hash) ? '#/' : location.hash || '#/'); } catch (x) { k.disabled = false; $('#why').textContent = x.message; if (x.status === 409) await refresh().catch(() => {}); }
+    try { await during('正在打開書櫃', call(first ? 'setup' : 'login', 'POST', { password: f.get('p') }).then(refresh)); go(/^#\/login/.test(location.hash) ? '#/' : location.hash || '#/'); } catch (x) { k.disabled = false; $('#why').textContent = x.message; if (x.status === 409) await refresh().catch(() => {}); }
   });
 }
 function go(hash) { if (location.hash === hash || (hash === '#/' && !location.hash)) route(); else location.hash = hash; }
@@ -583,7 +621,7 @@ app.addEventListener('click', async (e) => {
   try {
     if (act === 'enter') return;
     if (act === 'reload') return location.reload();
-    if (act === 'feel') { feel[v] = !feel[v]; store.set(v, feel[v]); el.setAttribute('aria-pressed', feel[v]); el.querySelector('.bx').textContent = feel[v] ? 'X' : ''; if (feel[v]) setTimeout(() => play('bell'), 120); return; }
+    if (act === 'feel') { feel[v] = !feel[v]; store.set(v, feel[v]); still(); el.setAttribute('aria-pressed', feel[v]); el.querySelector('.bx').textContent = feel[v] ? 'X' : ''; if (feel[v]) setTimeout(() => play('bell'), 120); return; }
     if (act === 'mode') { view.mode = v; view.top = 0; store.set('mode', v); return shelf(); }
     if (act === 'tab') { view.tab = v; view.top = 0; return shelf(); }
     if (act === 'find') { view.find = !view.find; if (!view.find) view.q = ''; shelf(); return $('#q')?.focus(); }
@@ -604,8 +642,9 @@ app.addEventListener('click', async (e) => {
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 (async () => {
-  if (S.books.length) route();
+  if (S.books.length) { route(); splash.className = ''; }
   try { const fresh = await refresh(); if (!app.firstChild || (fresh && (($('#login') && S.owner) || (!$('#login') && !/#\/(write|essay|edit|new|scan)/.test(location.hash))))) route(); } catch (e) {
     if (!app.firstChild) { app.innerHTML = `<div class="empty pad">${esc(e.message)}<div class="btns"><button class="btn" data-act="reload">再試一次</button></div></div>`; }
   }
+  splash.className = '';
 })();
