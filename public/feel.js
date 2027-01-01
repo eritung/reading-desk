@@ -37,6 +37,7 @@ const SOUNDS = {
   press: (t) => { noise(t, 0.03, 1100, 1, 0.55); tone(t, 0.06, 130, 0.4, 60); },
   tick: (t) => noise(t, 0.018, 3200, 2, 0.35),
   bell: (t) => { tone(t, 0.9, 2093, 0.22); tone(t, 0.5, 4870, 0.07); noise(t, 0.02, 4000, 1, 0.3); },
+  back: (t) => { for (let i = 0; i < 9; i++) noise(t + 0.03 + i * 0.024, 0.014, 2300, 3, 0.28); tone(t + 0.27, 0.07, 110, 0.5, 55); noise(t + 0.27, 0.03, 900, 1, 0.5); },
   feed: (t) => { for (let i = 0; i < 7; i++) noise(t + i * 0.034, 0.02, 1900 + i * 60, 3, 0.4); },
   pull: (t) => { noise(t, 0.28, 900, 0.8, 0.5, 4200); for (let i = 0; i < 6; i++) noise(t + i * 0.03, 0.015, 2600, 3, 0.3); },
   stamp: (t) => { tone(t, 0.11, 120, 0.9, 45); noise(t, 0.06, 500, 0.8, 0.8); },
@@ -66,25 +67,58 @@ document.addEventListener('click', (e) => {
   play(el.matches('.key,.nkey,.mk') ? 'press' : 'tick');
 }, true);
 
-/* Typing: the new letters land dark and heavy and then dry, the paper is knocked, and a new line rings the bell.
-   The letters are drawn by a see-through copy of the text lying exactly over the textarea. */
-export function typewriter(text, sheet, roll) {
-  const ghost = document.createElement('div'); ghost.className = 'ghost'; ghost.setAttribute('aria-hidden', 'true');
-  text.parentNode.insertBefore(ghost, text.nextSibling);
-  let was = text.value, composing = false, timer;
+/* Typing. The new letters land dark and heavy and then dry. On the typewriter the carriage steps to the left with
+   every letter and runs back for a new line, a typebar comes up to hit the paper, and the paper grows out of the
+   roller line by line. `desk` is the page holding the typewriter; without it (the long essay) the sheet only shakes.
+   Letters are drawn and measured in see-through copies of the text laid exactly over the textarea. */
+const TRAVEL = 46; // how far the carriage runs to each side, in 1/390 of the screen width
+export function typewriter(text, sheet, desk) {
+  const copy = (cls) => { const d = document.createElement('div'); d.className = cls; d.setAttribute('aria-hidden', 'true'); text.parentNode.insertBefore(d, text.nextSibling); return d; };
+  const ghost = copy('ghost'), rule = copy('ghost measure'), mark = document.createElement('span'); mark.textContent = '\u200b';
+  const part = (c) => desk?.querySelector(c);
+  const hammer = part('.hammer'), knobs = desk ? [...desk.querySelectorAll('.knob')] : [];
+  let was = text.value, composing = false, timer, line = 0, tall = 0, swing = 0;
+  const live = () => desk?.classList.contains('typing');
+  // Where the next letter goes, and how much paper the text needs.
+  const place = () => {
+    rule.style.left = text.offsetLeft + 'px'; rule.style.width = text.clientWidth + 'px';
+    const at = text.selectionEnd ?? text.value.length;
+    rule.replaceChildren(text.value.slice(0, at), mark, (text.value || text.placeholder).slice(at) + '\u200b');
+    return { x: Math.min(1, mark.offsetLeft / (text.clientWidth || 1)), line: mark.offsetTop, tall: rule.scrollHeight };
+  };
+  const travel = (x) => desk.style.setProperty('--at', moves() ? (TRAVEL * (1 - 2 * x)).toFixed(1) : 0);
+  const size = (p) => { if (p.tall !== tall || !text.style.height) { const top = text.scrollTop; text.style.height = p.tall + 'px'; text.scrollTop = top; } tall = p.tall; };
+  const carriage = (hit) => {
+    const p = place(), down = p.line - line, grown = p.tall - tall;
+    size(p); line = p.line;
+    if (text.selectionEnd === text.value.length) text.scrollTop = text.scrollHeight;
+    desk.classList.toggle('back', !!down); travel(p.x);
+    if (down) {
+      const feed = Math.min(Math.abs(grown || down), 90) * Math.sign(down);
+      move(sheet, [{ transform: `translateY(${feed}px)` }, { transform: 'none' }], { duration: 240, easing: 'steps(4,end)' });
+      for (const k of knobs) move(k, [{ opacity: 1, backgroundPositionY: '0px' }, { opacity: 1, backgroundPositionY: `${-25 * Math.sign(down)}px`, offset: 0.8 }, { opacity: 0, backgroundPositionY: `${-30 * Math.sign(down)}px` }], { duration: 320, easing: 'linear' });
+    }
+    if (hit) {
+      // The bar leans out of the basket in the middle towards the letter; neighbours come from slightly different places.
+      const w = desk.clientWidth, x = sheet.offsetLeft + text.offsetLeft + mark.offsetLeft - w / 2, lean = x * 0.09 + ((swing = (swing + 3) % 7) - 3) * 1.6;
+      const pose = (y) => `translate(${x.toFixed(1)}px,${y}) rotate(${lean.toFixed(1)}deg)`;
+      hammer.getAnimations().forEach((a) => a.cancel());
+      move(hammer, [{ opacity: 1, transform: pose('82%') }, { opacity: 1, transform: pose('0%'), offset: 0.38 }, { opacity: 1, transform: pose('4%'), offset: 0.5 }, { opacity: 1, transform: pose('82%') }], { duration: 130, easing: 'linear' });
+    }
+    return down;
+  };
   const strike = () => {
     const now = text.value; if (now === was) return;
     let a = 0; const most = Math.min(was.length, now.length);
     while (a < most && was[a] === now[a]) a++;
     let z = 0; while (z < most - a && was[was.length - 1 - z] === now[now.length - 1 - z]) z++;
-    const fresh = now.slice(a, now.length - z); was = now;
-    if (fresh.includes('\n')) {
-      play('bell'); move(sheet, [{ transform: 'translateX(16px)' }, { transform: 'none' }], { duration: 260 }); return;
+    const fresh = now.slice(a, now.length - z), enter = fresh.includes('\n'); was = now;
+    if (live()) { const down = carriage(!!fresh.trim()); play(enter ? 'bell' : 'type'); if (down > 0) play('back'); }
+    else {
+      play(enter ? 'bell' : 'type');
+      move(sheet, [{ transform: enter ? 'translateX(16px)' : fresh ? 'translate(-1.5px,1.5px)' : 'translateX(1.5px)' }, { transform: 'none' }], { duration: enter ? 260 : 90 });
     }
-    play('type');
-    move(sheet, [{ transform: fresh ? 'translate(-1.5px,1.5px)' : 'translateX(1.5px)' }, { transform: 'none' }], { duration: 90 });
-    move(roll, [{ transform: 'translateY(1.5px)' }, { transform: 'none' }], { duration: 90 });
-    if (!moves() || !fresh.trim() || fresh.length > 30) return;
+    if (!moves() || !fresh.trim() || enter || fresh.length > 30) return ghost.replaceChildren();
     const ink = document.createElement('span'); ink.className = 'ink'; ink.textContent = fresh;
     ghost.style.cssText = `left:${text.offsetLeft}px;top:${text.offsetTop}px;width:${text.clientWidth}px;height:${text.clientHeight}px`;
     ghost.replaceChildren(now.slice(0, a), ink, now.slice(a + fresh.length)); ghost.scrollTop = text.scrollTop;
@@ -92,6 +126,13 @@ export function typewriter(text, sheet, roll) {
   };
   text.addEventListener('compositionstart', () => { composing = true; });
   text.addEventListener('compositionend', () => { composing = false; setTimeout(strike); });
-  text.addEventListener('input', () => { if (composing) play('type'); else strike(); });
+  text.addEventListener('input', () => { if (!composing) return strike(); play('type'); if (live()) carriage(true); });
   text.addEventListener('scroll', () => { ghost.scrollTop = text.scrollTop; }, { passive: true });
+  // The phone keyboard came or went: set the carriage where the text stands, or put everything back.
+  desk?.addEventListener('fit', () => {
+    if (!live()) { text.style.height = ''; tall = 0; desk.style.removeProperty('--at'); return; }
+    if (tall) return;
+    const p = place(); size(p); line = p.line; desk.classList.add('back'); travel(p.x);
+    if (text.selectionEnd === text.value.length) text.scrollTop = text.scrollHeight;
+  });
 }

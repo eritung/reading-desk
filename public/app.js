@@ -221,6 +221,7 @@ function keyboardWatch(page) {
     const up = on && full - vv.height > 120;
     page.style.height = up ? vv.height + 'px' : ''; page.style.top = up ? vv.pageTop + 'px' : '';
     page.classList.toggle('typing', !!up && !page.classList.contains('full'));
+    page.dispatchEvent(new Event('fit'));
   };
   const soon = () => setTimeout(fit, 30); // moving from the text to the page number is not leaving
   vv?.addEventListener('resize', fit); vv?.addEventListener('scroll', fit); fit();
@@ -245,7 +246,7 @@ function write(bookId, kind, noteId) {
     return at(s ? 55 : 40, s ? 60 : 70, 'flip', `<span class="flip"></span>`, '切換短句或佳句') + at(s ? 126 : 121, s ? 138 : 148, 'type', word('note', '記下這句', s ? 24 : 25), '記下這句') + at(s ? 275 : 280, s ? 60 : 70, 'topage', word('page', '頁碼', s ? 18 : 20), '填頁碼');
   };
   app.innerHTML = `<div class="write"><div class="topbar pad"><a class="link" href="#/book/${bookId}">← 放回信封</a>${old ? '<button class="link u" data-act="drop">刪掉這則</button>' : ''}</div>
-    <div class="mach art"></div><div class="roll art"></div>
+    <div class="mach art"></div><div class="roll art"><span class="knob" style="left:2.9%"></span><span class="knob" style="left:94.5%"></span></div><div class="guide"></div><div class="hammer"></div>
     <div class="onpaper"><div class="hd"><span>${esc(b.title)}</span><span>${md(old?.created_at || Date.now())}</span></div>
       <label class="pg"><span class="kindname"></span><span style="margin-left:auto">第</span><input id="page" inputmode="numeric" maxlength="6" value="${esc(pg)}" aria-label="頁碼"><span>頁</span></label>
       <textarea id="text" aria-label="內容" autocapitalize="off">${esc(val)}</textarea></div>
@@ -261,7 +262,7 @@ function write(bookId, kind, noteId) {
   text.addEventListener('input', keep); page.addEventListener('input', keep);
   const off = keyboardWatch(root);
   leave = off;
-  typewriter(text, $('.onpaper'), $('.roll'));
+  typewriter(text, $('.onpaper'), root);
   play('feed'); move($('.onpaper'), [{ transform: 'translateY(46px)' }, { transform: 'none' }], { duration: 320, easing: 'steps(7)' });
   app.onact = async (act) => {
     if (act === 'flip') { now = now === 'short' ? 'quote' : 'short'; mark(); return; }

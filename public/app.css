@@ -3,13 +3,13 @@
   --u:calc(min(100vw,430px)/390);--fs:1;--lh:1;
   --ink:#2B2018;--dim:#5A4630;--red:#8A2B20;--line:rgba(43,32,24,.34);--ground:#EFEDE8;--shade:rgba(30,20,10,.45);--soft:rgba(40,25,10,.3);
   --wall:url(/img/wall.webp);--letter:url(/img/letter.webp);--sheet:url(/img/sheet.webp);--album:url(/img/album.webp);--slip:url(/img/slip.webp);--card:url(/img/card.webp);
-  --envback:url(/img/envback.webp);--envfront:url(/img/envfront.webp);--bar:url(/img/bar.webp);--big:url(/img/big.webp);--plank:url(/img/plank.webp);--platen:url(/img/platen.webp);
+  --envback:url(/img/envback.webp);--envfront:url(/img/envfront.webp);--bar:url(/img/bar.webp);--big:url(/img/big.webp);--plank:url(/img/plank.webp);--platen:url(/img/carriage.webp);
   --b-red:url(/img/b-red.webp);--b-olive:url(/img/b-olive.webp);--b-navy:url(/img/b-navy.webp);--b-brown:url(/img/b-brown.webp);--b-black:url(/img/b-black.webp);
   --s1:url(/img/s1.webp);--s2:url(/img/s2.webp);--s3:url(/img/s3.webp);color-scheme:light}
 :root[data-dark]{
   --ink:#E9E1D0;--dim:#B9AC95;--red:#E7907A;--line:rgba(233,225,208,.34);--ground:#1B1A19;--shade:rgba(0,0,0,.6);--soft:rgba(0,0,0,.5);
   --wall:url(/img/wall-d.webp);--letter:url(/img/letter-d.webp);--sheet:url(/img/sheet-d.webp);--album:url(/img/album-d.webp);--slip:url(/img/slip-d.webp);--card:url(/img/card-d.webp);
-  --envback:url(/img/envback-d.webp);--envfront:url(/img/envfront-d.webp);--bar:url(/img/bar-d.webp);--big:url(/img/big-d.webp);--plank:url(/img/plank-d.webp);--platen:url(/img/platen-d.webp);
+  --envback:url(/img/envback-d.webp);--envfront:url(/img/envfront-d.webp);--bar:url(/img/bar-d.webp);--big:url(/img/big-d.webp);--plank:url(/img/plank-d.webp);--platen:url(/img/carriage-d.webp);
   --b-red:url(/img/b-red-d.webp);--b-olive:url(/img/b-olive-d.webp);--b-navy:url(/img/b-navy-d.webp);--b-brown:url(/img/b-brown-d.webp);--b-black:url(/img/b-black-d.webp);
   --s1:url(/img/s1-d.webp);--s2:url(/img/s2-d.webp);--s3:url(/img/s3-d.webp);color-scheme:dark}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -127,6 +127,7 @@ details.sum summary::-webkit-details-marker{display:none}
 .ghost{position:absolute;overflow:hidden;pointer-events:none;color:transparent;white-space:pre-wrap;overflow-wrap:break-word;padding:4px 0}
 .onpaper .ghost{font-size:max(16px,1.28rem);line-height:calc(1.75*var(--lh))}
 .full .ghost{font-size:max(16px,1.13rem);line-height:calc(1.9*var(--lh));padding-top:10px}
+.measure{visibility:hidden;height:0;right:0}
 .ink{color:var(--ink);animation:ink .4s ease-out both}
 @keyframes ink{0%{-webkit-text-stroke:2px var(--ink);text-shadow:0 0 5px var(--ink);opacity:1}30%{-webkit-text-stroke:1.2px var(--ink);text-shadow:0 1px 3px var(--ink)}100%{-webkit-text-stroke:0 var(--ink);text-shadow:none;opacity:0}}
 .mach{position:absolute;left:0;bottom:0;width:calc(390*var(--u));height:calc(800*var(--u));background-image:var(--big);filter:drop-shadow(0 6px 10px var(--soft))}
@@ -143,9 +144,20 @@ textarea::placeholder,input::placeholder{color:var(--dim);opacity:.85}
 .strip{display:none;position:absolute;left:0;right:0;bottom:0;height:calc(94*var(--u));overflow:hidden;z-index:4;background-color:#3c566a}
 .strip .art{position:absolute;left:0;right:0;top:0;height:calc(128*var(--u));background-image:var(--bar)}
 .roll{display:none;position:absolute;left:0;right:0;bottom:calc(94*var(--u));height:calc(54*var(--u));background-image:var(--platen)}
+/* the carriage: paper, roller and knobs travel together by --cx while typing */
+.typing{--cx:calc(var(--at,0)*var(--u))}
+.typing .roll{left:calc(-9.4*var(--u) + var(--cx));right:auto;width:calc(399.4*var(--u));z-index:2;transition:left .09s cubic-bezier(.3,1.5,.6,1)}
+.typing .onpaper{transition:left .09s cubic-bezier(.3,1.5,.6,1)}
+.typing.back .roll,.typing.back .onpaper{transition:left .3s cubic-bezier(.5,0,.3,1)}
+.knob{position:absolute;top:calc(6.5*var(--u));width:calc(19.5*var(--u));height:calc(44.5*var(--u));border-radius:calc(3*var(--u));opacity:0;background:repeating-linear-gradient(rgba(20,12,2,.55) 0 1.4px,rgba(255,225,150,.28) 1.4px 2.6px,transparent 2.6px 5px)}
+.guide,.hammer{display:none;position:absolute;pointer-events:none;background:center/100% 100% no-repeat}
+.typing .guide,.typing .hammer{display:block}
+.guide{left:calc(184.4*var(--u));bottom:calc(94*var(--u));width:calc(21.2*var(--u));height:calc(5.5*var(--u));background-image:url(/img/guide.webp);z-index:3}
+.hammer{left:calc(50% - 10*var(--u));bottom:calc(76*var(--u));width:calc(20*var(--u));height:calc(95*var(--u));opacity:0;background-image:url(/img/hammer.webp);z-index:3;transform:translateY(100%);transform-origin:50% 100%;filter:drop-shadow(0 3px 3px rgba(0,0,0,.45))}
 .typing .strip,.typing .roll,.full .strip{display:block}
-.typing .onpaper{left:calc(64*var(--u));width:calc(264*var(--u));top:calc(52px + env(safe-area-inset-top));bottom:calc(128*var(--u));height:auto;padding:16px calc(20*var(--u)) 6px;background:#F3F0E8;box-shadow:0 0 14px var(--soft)}
-:root[data-dark] .typing .onpaper{background:#3a3632}
+.typing .onpaper{left:calc(64*var(--u) + var(--cx));width:calc(262*var(--u));bottom:calc(140*var(--u));height:auto;max-height:calc(100% - 52px - env(safe-area-inset-top) - 140*var(--u));padding:16px calc(20*var(--u)) calc(16*var(--u));background:linear-gradient(#F3F0E8 calc(100% - 46px),#E7E4DC calc(100% - 8*var(--u)));box-shadow:0 0 14px var(--soft);z-index:1}
+.typing .onpaper textarea{flex:0 1 auto}
+:root[data-dark] .typing .onpaper{background:linear-gradient(#3a3632 calc(100% - 46px),#332F2B calc(100% - 8*var(--u)))}
 .full .sheetbox{position:absolute;left:calc(14*var(--u));right:calc(14*var(--u));top:calc(52px + env(safe-area-inset-top));bottom:calc(100*var(--u));display:flex;flex-direction:column}
 .full .sheetbox .in{flex:1;min-height:0;display:flex;flex-direction:column;padding:20px calc(24*var(--u)) 14px}
 .full textarea{font-size:max(16px,1.13rem);line-height:calc(1.9*var(--lh));padding-top:10px}
@@ -203,5 +215,5 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;bor
 dialog{border:0;padding:0;background:none;color:var(--ink);width:min(88vw,360px);max-height:86vh}
 dialog::backdrop{background:rgba(15,12,9,.55)}
 dialog .in{padding:24px 26px 22px;font-size:1.06rem;line-height:1.7}
-@media (prefers-reduced-motion:reduce){.rise,.ink{animation:none}.ink{color:transparent}.env,#toast{transition:none}}
+@media (prefers-reduced-motion:reduce){.rise,.ink{animation:none}.typing .roll,.typing .onpaper{transition:none}.ink{color:transparent}.env,#toast{transition:none}}
 .letter h1.long{font-size:1.3rem;line-height:1.42}
