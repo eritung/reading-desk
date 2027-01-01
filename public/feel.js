@@ -69,9 +69,9 @@ document.addEventListener('click', (e) => {
 
 /* Typing. The new letters land dark and heavy and then dry. On the typewriter the carriage steps to the left with
    every letter and runs back for a new line, a typebar comes up to hit the paper, and the paper grows out of the
-   roller line by line. `desk` is the page holding the typewriter; without it (the long essay) the sheet only shakes.
+   roller line by line. `desk` is the page holding the typewriter; while the phone keyboard is away the sheet only shakes.
    Letters are drawn and measured in see-through copies of the text laid exactly over the textarea. */
-const TRAVEL = 46; // how far the carriage runs to each side, in 1/390 of the screen width
+const TRAVEL = 16; // how far the carriage runs to each side, in 1/390 of the screen width
 export function typewriter(text, sheet, desk) {
   const copy = (cls) => { const d = document.createElement('div'); d.className = cls; d.setAttribute('aria-hidden', 'true'); text.parentNode.insertBefore(d, text.nextSibling); return d; };
   const ghost = copy('ghost'), rule = copy('ghost measure'), mark = document.createElement('span'); mark.textContent = '\u200b';
@@ -88,10 +88,16 @@ export function typewriter(text, sheet, desk) {
   };
   const travel = (x) => desk.style.setProperty('--at', moves() ? (TRAVEL * (1 - 2 * x)).toFixed(1) : 0);
   const size = (p) => { if (p.tall !== tall || !text.style.height) { const top = text.scrollTop; text.style.height = p.tall + 'px'; text.scrollTop = top; } tall = p.tall; };
+  // Keeps the line being typed in sight, right above the roller when it is the last one.
+  const show = (p) => {
+    const h = text.clientHeight, one = mark.offsetHeight || 30;
+    if (text.selectionEnd === text.value.length) text.scrollTop = text.scrollHeight;
+    else if (p.line < text.scrollTop || p.line + one > text.scrollTop + h) text.scrollTop = p.line + one * 1.5 - h;
+  };
   const carriage = (hit) => {
     const p = place(), down = p.line - line, grown = p.tall - tall;
     size(p); line = p.line;
-    if (text.selectionEnd === text.value.length) text.scrollTop = text.scrollHeight;
+    show(p);
     desk.classList.toggle('back', !!down); travel(p.x);
     if (down) {
       const feed = Math.min(Math.abs(grown || down), 90) * Math.sign(down);
@@ -132,7 +138,6 @@ export function typewriter(text, sheet, desk) {
   desk?.addEventListener('fit', () => {
     if (!live()) { text.style.height = ''; tall = 0; desk.style.removeProperty('--at'); return; }
     if (tall) return;
-    const p = place(); size(p); line = p.line; desk.classList.add('back'); travel(p.x);
-    if (text.selectionEnd === text.value.length) text.scrollTop = text.scrollHeight;
+    const p = place(); size(p); line = p.line; desk.classList.add('back'); travel(p.x); show(p);
   });
 }

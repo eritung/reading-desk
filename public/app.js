@@ -220,7 +220,7 @@ function keyboardWatch(page) {
     const on = vv && page.contains(field()), full = Math.max(window.innerHeight, document.documentElement.clientHeight);
     const up = on && full - vv.height > 120;
     page.style.height = up ? vv.height + 'px' : ''; page.style.top = up ? vv.pageTop + 'px' : '';
-    page.classList.toggle('typing', !!up && !page.classList.contains('full'));
+    page.classList.toggle('typing', !!up);
     page.dispatchEvent(new Event('fit'));
   };
   const soon = () => setTimeout(fit, 30); // moving from the text to the page number is not leaving
@@ -234,6 +234,7 @@ function keyboardWatch(page) {
 let here = location.hash, before = '';
 addEventListener('hashchange', () => { before = here; here = location.hash; });
 function replace(hash) { if (before === hash) history.back(); else { history.replaceState(null, '', hash); here = hash; route(); } }
+const CARRIAGE = '<div class="roll art"><span class="knob" style="left:2.9%"></span><span class="knob" style="left:94.5%"></span></div><div class="guide"></div><div class="hammer"></div>';
 function write(bookId, kind, noteId) {
   const b = bookOf(bookId), old = noteId && S.notes.find((n) => n.id === noteId);
   if (!b || (noteId && !old)) return go('#/');
@@ -246,7 +247,7 @@ function write(bookId, kind, noteId) {
     return at(s ? 55 : 40, s ? 60 : 70, 'flip', `<span class="flip"></span>`, '切換短句或佳句') + at(s ? 126 : 121, s ? 138 : 148, 'type', word('note', '記下這句', s ? 24 : 25), '記下這句') + at(s ? 275 : 280, s ? 60 : 70, 'topage', word('page', '頁碼', s ? 18 : 20), '填頁碼');
   };
   app.innerHTML = `<div class="write"><div class="topbar pad"><a class="link" href="#/book/${bookId}">← 放回信封</a>${old ? '<button class="link u" data-act="drop">刪掉這則</button>' : ''}</div>
-    <div class="mach art"></div><div class="roll art"><span class="knob" style="left:2.9%"></span><span class="knob" style="left:94.5%"></span></div><div class="guide"></div><div class="hammer"></div>
+    <div class="mach art"></div>${CARRIAGE}
     <div class="onpaper"><div class="hd"><span>${esc(b.title)}</span><span>${md(old?.created_at || Date.now())}</span></div>
       <label class="pg"><span class="kindname"></span><span style="margin-left:auto">第</span><input id="page" inputmode="numeric" maxlength="6" value="${esc(pg)}" aria-label="頁碼"><span>頁</span></label>
       <textarea id="text" aria-label="內容" autocapitalize="off">${esc(val)}</textarea></div>
@@ -292,7 +293,7 @@ function essay(id) {
   if (!b) return go('#/');
   const old = notesOf(id, 'essay')[0], dk = `draft:${id}:essay`;
   app.innerHTML = `<div class="write full"><div class="topbar pad"><a class="link" href="#/book/${id}">← 放回信封</a><span class="dim" id="len"></span></div>
-    <div class="paper sheetbox"><div class="art" style="background-image:var(--album)"></div><div class="in"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:8px"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(b.title)}</span>${word('essay', '長心得', 26)}</div>
+    ${CARRIAGE}<div class="paper sheetbox"><div class="art" style="background-image:var(--album)"></div><div class="in"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:8px"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(b.title)}</span>${word('essay', '長心得', 26)}</div>
     <textarea id="text" aria-label="長心得" placeholder="讀完之後，你在想什麼？">${esc(store.get(dk) ?? old?.text ?? '')}</textarea></div></div>
     <div class="strip"><div class="art"></div><button class="nkey" data-act="type" style="left:calc(121*var(--u));width:calc(148*var(--u))">${word('save', '存檔', 27)}</button></div></div>`;
   const text = $('#text'), len = () => { $('#len').textContent = text.value.trim() ? `${[...text.value.trim()].length} 字` : ''; };
@@ -300,7 +301,7 @@ function essay(id) {
   text.addEventListener('input', () => { len(); if (text.value === (old?.text ?? '')) store.del(dk); else store.set(dk, text.value); });
   const root = $('.write'), fresh = old?.id || newId();
   leave = keyboardWatch(root);
-  typewriter(text, $('.sheetbox .in'));
+  typewriter(text, $('.sheetbox'), root);
   app.onact = async (act) => {
     if (act !== 'type') return;
     document.activeElement?.blur();
