@@ -53,7 +53,7 @@ async function call(path, method = 'GET', data) {
     res = await fetch('/api/' + path, { method, headers: data === undefined ? {} : { 'Content-Type': 'application/json' }, body: data === undefined ? undefined : JSON.stringify(data) });
   } catch { throw new Error('連不上網路'); }
   const out = await res.json().catch(() => ({}));
-  if (res.status === 401 && path !== 'login') { login(); throw new Error('請重新登入'); }
+  if (res.status === 401 && path !== 'login') { S.owner = false; login(); throw new Error('請重新登入'); }
   if (!res.ok) throw Object.assign(new Error(out.error || '出了點問題'), { status: res.status });
   return out;
 }
@@ -67,6 +67,7 @@ async function refresh() {
 const bookOf = (id) => S.books.find((b) => b.id === id);
 const notesOf = (id, kind) => S.notes.filter((n) => n.book_id === id && (!kind || n.kind === kind)).sort((a, b) => b.created_at - a.created_at);
 function put(list, item) { const i = list.findIndex((x) => x.id === item.id); if (i < 0) list.push(item); else list[i] = item; }
+const mine = () => !!S.owner;
 async function saveBook(b) { const saved = await call('books/' + b.id, 'PUT', { ...b, updated_at: Date.now() }); put(S.books, saved); keepState(); return saved; }
 async function saveNote(n) { const saved = await call('notes/' + n.id, 'PUT', { ...n, updated_at: Date.now() }); put(S.notes, saved); keepState(); return saved; }
 function withStatus(b, status) {
@@ -125,7 +126,7 @@ function picked() {
 function shelfBody() {
   const list = picked();
   if (!list.length) {
-    return `<div class="empty">${S.books.length ? (view.q ? '找不到符合的書。' : '這一格還沒有書。') : '書櫃還是空的。掃一本書，或從設定匯入你的 Notion 紀錄。<div class="btns"><a class="btn" href="#/set">去匯入</a></div>'}</div>`;
+    return `<div class="empty">${S.books.length ? (view.q ? '找不到符合的書。' : '這一格還沒有書。') : '書櫃還是空的。' + (mine() ? '掃一本書，或從設定匯入你的 Notion 紀錄。<div class="btns"><a class="btn" href="#/set">去匯入</a></div>' : '')}</div>`;
   }
   if (view.mode === 'list') {
     const lines = list.map((b) => {
@@ -168,18 +169,18 @@ function letter(b) {
   let inner;
   if (sub === 'essay') {
     inner = list.length
-      ? list.map((n) => `<div class="essay">${esc(n.text)}</div>`).join('') + (b.oneline ? `<div class="one"><span class="dim">AI 整理的一句話</span><br>${esc(b.oneline)}</div>` : '') + `<div class="btns"><a class="btn" href="#/essay/${b.id}">修改</a></div>`
-      : `<p class="essay">還沒有長心得。讀完之後，在這裡慢慢寫。</p><div class="btns"><a class="btn" href="#/essay/${b.id}">開始寫</a></div>`;
+      ? list.map((n) => `<div class="essay">${esc(n.text)}</div>`).join('') + (b.oneline ? `<div class="one"><span class="dim">AI 整理的一句話</span><br>${esc(b.oneline)}</div>` : '') + `${mine() ? `<div class="btns"><a class="btn" href="#/essay/${b.id}">修改</a></div>` : ''}`
+      : (mine() ? `<p class="essay">還沒有長心得。讀完之後，在這裡慢慢寫。</p><div class="btns"><a class="btn" href="#/essay/${b.id}">開始寫</a></div>` : '<p class="essay">這本還沒有長心得。</p>');
   } else {
     inner = list.length
-      ? list.map((n) => `<a class="note ${sub}" style="text-decoration:none" href="#/write/${b.id}/${sub}/${n.id}"><span class="d">${md(n.created_at)}${n.page ? `  p.${esc(n.page)}` : ''}</span><span class="t">${sub === 'quote' ? '「' + esc(n.text) + '」' : esc(n.text)}</span></a>`).join('')
-      : `<p class="essay">${sub === 'quote' ? '還沒有佳句。讀到想留的句子，就打在這裡。' : '還沒有短句。讀到哪裡有感覺，就記一句。'}</p>`;
+      ? list.map((n) => `<${mine() ? `a href="#/write/${b.id}/${sub}/${n.id}"` : 'div'} class="note ${sub}" style="text-decoration:none"><span class="d">${md(n.created_at)}${n.page ? `  p.${esc(n.page)}` : ''}</span><span class="t">${sub === 'quote' ? '「' + esc(n.text) + '」' : esc(n.text)}</span></${mine() ? 'a' : 'div'}>`).join('')
+      : `<p class="essay">${!mine() ? `這本還沒有${KIND[sub]}。` : sub === 'quote' ? '還沒有佳句。讀到想留的句子，就打在這裡。' : '還沒有短句。讀到哪裡有感覺，就記一句。'}</p>`;
   }
   const last = lastMonth(b), mid = b.status === 'done' && last ? last.slice(2).replace('-', '.') : b.status === 'reading' && b.page ? 'p.' + b.page : md(b.created_at);
   const facts = [b.publisher, b.pub_year, b.category].filter(Boolean).join('，');
   return `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><div style="min-width:0"><h1 class="${b.title.length > 18 ? 'long' : ''}">${esc(b.title)}</h1><div style="font-size:1.06rem;line-height:1.6" class="dim">${esc(b.author)}</div></div>
-      <button class="pm" data-act="status" aria-label="狀態：${STATUS[b.status]}，點一下更改">${postmark(STATUS[b.status], mid, b.status === 'reading')}</button></div>
-    <div class="stars" role="group" aria-label="評分">${[1, 2, 3, 4, 5].map((i) => `<button data-act="rate" data-v="${i}" aria-label="${i} 顆星" aria-pressed="${b.rating >= i}">${star(b.rating >= i)}</button>`).join('')}</div>
+      <button class="pm" data-act="status" ${mine() ? '' : 'disabled'} aria-label="狀態：${STATUS[b.status]}${mine() ? '，點一下更改' : ''}">${postmark(STATUS[b.status], mid, b.status === 'reading')}</button></div>
+    <div class="stars" role="group" aria-label="評分">${[1, 2, 3, 4, 5].map((i) => `<button data-act="rate" ${mine() ? '' : 'disabled'} data-v="${i}" aria-label="${i} 顆星" aria-pressed="${b.rating >= i}">${star(b.rating >= i)}</button>`).join('')}</div>
     ${facts || b.orig_title ? `<div class="meta">${esc(facts)}${facts && b.orig_title ? '<br>' : ''}${esc([b.orig_title, b.orig_author].filter(Boolean).join('，'))}</div>` : ''}
     ${b.summary ? `<details class="sum"><summary><span class="u">簡介</span></summary>${esc(b.summary)}</details>` : ''}
     <div class="tabs" style="padding:0;margin-top:8px">${['short', 'quote', 'essay'].map((k) => `<button data-act="sub" data-v="${k}" aria-pressed="${sub === k}">${KIND[k]}<small>${notesOf(b.id, k).length || ''}</small></button>`).join('')}</div>${inner}`;
@@ -188,9 +189,9 @@ function book(id) {
   const b = bookOf(id);
   if (!b) return go('#/');
   const sub = view.sub[id];
-  app.innerHTML = `<div class="bookpage"><div class="topbar"><a class="link" href="#/">← 書櫃</a><a class="link u" href="#/edit/${id}">書籍資料</a></div>
+  app.innerHTML = `<div class="bookpage"><div class="topbar"><a class="link" href="#/">← 書櫃</a>${mine() ? `<a class="link u" href="#/edit/${id}">書籍資料</a>` : ''}</div>
     <div class="env back art"></div><div class="scroll" id="body">${paper('letter', letter(b), 'letter rise')}</div><div class="env front art"></div>
-    <div class="wk"><a class="key" href="${sub === 'essay' ? `#/essay/${id}` : `#/write/${id}/${sub === 'quote' ? 'quote' : 'short'}`}">${sub === 'essay' ? word('wessay', '寫心得', 26) : word('write', '寫一句', 26)}</a></div></div>`;
+    ${mine() ? '' : '<!--'}<div class="wk"><a class="key" href="${sub === 'essay' ? `#/essay/${id}` : `#/write/${id}/${sub === 'quote' ? 'quote' : 'short'}`}">${sub === 'essay' ? word('wessay', '寫心得', 26) : word('write', '寫一句', 26)}</a></div>${mine() ? '' : '-->'}</div>`;
   const body = $('#body'), page = $('.bookpage');
   body.addEventListener('scroll', () => page.classList.toggle('sunk', body.scrollTop > 50), { passive: true });
 }
@@ -472,11 +473,11 @@ function settings() {
     <div style="padding:10px calc(24*var(--u)) 60px"><div class="sec" style="display:flex;justify-content:space-between;border:0;padding:0;margin-top:18px"><label for="fs">字體大小</label><span id="fsn" style="font-weight:500">${SIZE_NAMES[look.size]}</span></div>
     <div style="display:flex;align-items:center;gap:14px"><span aria-hidden="true" style="font-size:15px">字</span><input id="fs" type="range" min="0" max="4" step="1" value="${look.size}"><span aria-hidden="true" style="font-size:28px">字</span></div>
     <div class="sec" style="margin-top:14px">外觀</div><div id="th">${THEMES.map(([k, t, n]) => `<button class="opt" data-act="theme" data-v="${k}" aria-pressed="${look.theme === k}"><span class="bx" aria-hidden="true">${look.theme === k ? 'X' : ''}</span><span>${t}</span><small>${n}</small></button>`).join('')}</div>
-    <div class="sec">資料</div><label class="opt" style="cursor:pointer"><span class="bx" style="border:0;width:0;margin-right:-14px"></span><span>匯入備份或 Notion 紀錄</span><small>選檔案</small><input type="file" id="imp" accept=".json,application/json" hidden></label>
+    ${mine() ? '' : '<div class="sec">編輯</div><a class="opt" style="text-decoration:none" href="#/login"><span></span><span>我是書櫃主人</span><small>登入</small></a><!--'}<div class="sec">資料</div><label class="opt" style="cursor:pointer"><span class="bx" style="border:0;width:0;margin-right:-14px"></span><span>匯入備份或 Notion 紀錄</span><small>選檔案</small><input type="file" id="imp" accept=".json,application/json" hidden></label>
     <button class="opt" data-act="export"><span class="bx" style="border:0;width:0;margin-right:-14px"></span><span>匯出備份</span><small>${S.books.length} 本、${S.notes.length} 則</small></button>
-    <button class="opt" data-act="out"><span class="bx" style="border:0;width:0;margin-right:-14px"></span><span>登出</span></button></div></div>`;
+    <button class="opt" data-act="out"><span class="bx" style="border:0;width:0;margin-right:-14px"></span><span>登出</span></button>${mine() ? '' : '-->'}</div></div>`;
   $('#fs').addEventListener('input', (e) => { look.size = +e.target.value; store.set('size', look.size); $('#fsn').textContent = SIZE_NAMES[look.size]; dress(); });
-  $('#imp').addEventListener('change', async (e) => {
+  $('#imp')?.addEventListener('change', async (e) => {
     const file = e.target.files[0]; e.target.value = ''; if (!file) return;
     try {
       let d; try { d = JSON.parse(await file.text()); } catch { throw new Error('這不是備份檔'); }
@@ -492,7 +493,7 @@ function settings() {
   });
   app.onact = async (act, v) => {
     if (act === 'theme') { look.theme = v; store.set('theme', v); dress(); app.querySelectorAll('[data-act=theme]').forEach((b) => { const on = b.dataset.v === v; b.setAttribute('aria-pressed', on); $('.bx', b).textContent = on ? 'X' : ''; }); return; }
-    if (act === 'out') { await call('logout', 'POST', {}).catch(() => {}); S = { books: [], notes: [] }; store.del('state'); login(); return; }
+    if (act === 'out') { await call('logout', 'POST', {}).catch(() => {}); S.owner = false; keepState(); toast('登出了，現在只能看'); go('#/'); return; }
     if (act === 'export') {
       toast('準備備份…'); await refresh();
       const covers = {};
@@ -510,21 +511,29 @@ function settings() {
 }
 
 /* ---------- way in ---------- */
-function login(message = '') {
+function login() {
   leave?.(); leave = null;
-  app.innerHTML = `<div class="scroll pad" style="display:flex;flex-direction:column;justify-content:center;gap:26px;padding-bottom:12vh"><h1 style="text-align:center;line-height:0">${word('desk', '讀書桌', 58)}</h1>
-    <form id="login" style="padding:0 calc(50*var(--u))"><input type="text" name="u" value="reading-desk" autocomplete="username" hidden><label class="f">密碼<input type="password" name="p" autocomplete="current-password" required></label><p id="why" class="red" role="alert" style="min-height:3.2em;padding-top:10px;line-height:1.6">${esc(message)}</p>${key('enter', 'open', '打開', 'type="submit"')}</form></div>`;
+  const first = S.claimed === false;
+  app.innerHTML = `<div class="scroll pad" style="display:flex;flex-direction:column;justify-content:center;gap:22px;padding-bottom:10vh"><h1 style="text-align:center;line-height:0">${word('desk', '讀書桌', 58)}</h1>
+    <form id="login" style="padding:0 calc(46*var(--u))"><p style="font-size:1.06rem;line-height:1.8;padding-bottom:8px">${first ? '第一次使用，先取一組密碼。之後誰都能看這個書櫃，只有知道密碼的人能新增和修改。' : '看書櫃不用密碼。要新增或修改，請輸入密碼。'}</p>
+    <input type="text" name="u" value="reading-desk" autocomplete="username" hidden><label class="f">${first ? '取一組密碼（至少 6 個字）' : '密碼'}<input type="password" name="p" autocomplete="${first ? 'new-password' : 'current-password'}" required ${first ? 'minlength="6"' : ''}></label>
+    ${first ? '<label class="f">再打一次<input type="password" name="p2" autocomplete="new-password" required></label>' : ''}<p id="why" class="red" role="alert" style="min-height:2.6em;padding-top:10px;line-height:1.6"></p>${key('enter', 'open', '打開', 'type="submit"')}
+    ${first ? '' : '<div style="text-align:center;padding-top:10px"><a class="link u" href="#/">只看看就好</a></div>'}</form></div>`;
   app.onact = null;
   $('#login').addEventListener('submit', async (e) => {
-    e.preventDefault(); const k = $('.key'); k.disabled = true;
-    try { await call('login', 'POST', { password: new FormData(e.target).get('p') }); await refresh(); route(); } catch (x) { $('#why').textContent = x.message; k.disabled = false; }
+    e.preventDefault(); const k = $('.key'), f = new FormData(e.target);
+    if (first && f.get('p') !== f.get('p2')) { $('#why').textContent = '兩次打的不一樣'; return; }
+    k.disabled = true;
+    try { await call(first ? 'setup' : 'login', 'POST', { password: f.get('p') }); await refresh(); go(/^#\/login/.test(location.hash) ? '#/' : location.hash || '#/'); } catch (x) { k.disabled = false; $('#why').textContent = x.message; if (x.status === 409) await refresh().catch(() => {}); }
   });
 }
 function go(hash) { if (location.hash === hash || (hash === '#/' && !location.hash)) route(); else location.hash = hash; }
 function route() {
   leave?.(); leave = null; app.onact = null;
+  if (S.claimed === false) return login();
   const [page, a, b, c] = location.hash.replace(/^#\/?/, '').split('/');
-  ({ book: () => book(a), write: () => write(a, b, c), essay: () => essay(a), scan, edit: () => edit(a), new: () => edit('', a), year, set: settings })[page]?.() ?? (page ? 0 : shelf());
+  if (!mine() && ['write', 'essay', 'scan', 'edit', 'new', 'login'].includes(page)) return login();
+  ({ login: () => go('#/'), book: () => book(a), write: () => write(a, b, c), essay: () => essay(a), scan, edit: () => edit(a), new: () => edit('', a), year, set: settings })[page]?.() ?? (page ? 0 : shelf());
 }
 window.addEventListener('hashchange', route);
 app.addEventListener('click', async (e) => {
@@ -532,6 +541,7 @@ app.addEventListener('click', async (e) => {
   const { act, v } = el.dataset;
   try {
     if (act === 'enter') return;
+    if (act === 'reload') return location.reload();
     if (act === 'mode') { view.mode = v; view.top = 0; store.set('mode', v); return shelf(); }
     if (act === 'tab') { view.tab = v; view.top = 0; return shelf(); }
     if (act === 'find') { view.find = !view.find; if (!view.find) view.q = ''; shelf(); return $('#q')?.focus(); }
@@ -553,7 +563,7 @@ app.addEventListener('click', async (e) => {
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 (async () => {
   if (S.books.length) route();
-  try { if ((await refresh()) || !$('#app').firstChild) { if (!/#\/(write|essay|edit|new|scan)/.test(location.hash)) route(); else if (!app.firstChild) route(); } } catch (e) {
-    if (e.status === 503) login(e.message); else if (!app.firstChild) login(e.message === '請重新登入' ? '' : e.message);
+  try { const fresh = await refresh(); if (!app.firstChild || (fresh && !/#\/(write|essay|edit|new|scan)/.test(location.hash))) route(); } catch (e) {
+    if (!app.firstChild) { app.innerHTML = `<div class="empty pad">${esc(e.message)}<div class="btns"><button class="btn" data-act="reload">再試一次</button></div></div>`; }
   }
 })();

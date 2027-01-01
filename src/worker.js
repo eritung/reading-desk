@@ -13,6 +13,8 @@ const SCHEMA = [
     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS notes_book ON notes(book_id)`,
   `CREATE TABLE IF NOT EXISTS covers (book_id TEXT PRIMARY KEY, type TEXT NOT NULL, data TEXT NOT NULL)`,
+  // One owner. The password is chosen in the app on the first visit; key signs that owner's cookies.
+  `CREATE TABLE IF NOT EXISTS owner (id INTEGER PRIMARY KEY CHECK (id = 1), salt TEXT NOT NULL, hash TEXT NOT NULL, key TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS logins (id INTEGER PRIMARY KEY CHECK (id = 1), fails INTEGER NOT NULL, until INTEGER NOT NULL)`,
 ];
 let ready;
@@ -68,11 +70,21 @@ function same(a, b) {
   for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return d === 0;
 }
-const DAYS = 180;
+const random = () => hex(crypto.getRandomValues(new Uint8Array(32)));
+// 10,000 rounds: what fits in the 10 ms of CPU a free Worker gets. Wrong tries are also counted and locked out.
+async function stretch(password, salt) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(salt), iterations: 10000 }, key, 256));
+}
+const DAYS = 390;
 const cookie = (value, age, url) => `desk=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${url.protocol === 'https:' ? '; Secure' : ''}`;
-async function signedIn(req, env) {
+async function newCookie(owner, url) {
+  const until = Date.now() + DAYS * 864e5;
+  return cookie(`${until}.${await sign(owner.key, 'desk.' + until)}`, DAYS * 86400, url);
+}
+async function signedIn(req, owner) {
   const m = /(?:^|;\s*)desk=(\d+)\.([0-9a-f]{64})/.exec(req.headers.get('Cookie') || '');
-  return !!m && Number(m[1]) > Date.now() && same(m[2], await sign(env.APP_PASSWORD, 'desk.' + m[1]));
+  return !!owner && !!m && Number(m[1]) > Date.now() && same(m[2], await sign(owner.key, 'desk.' + m[1]));
 }
 
 const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers } });
@@ -84,36 +96,44 @@ async function body(req) {
   try { return JSON.parse(text); } catch { throw new Bad('格式不正確'); }
 }
 
-async function login(req, env, url) {
-  const db = env.DB, now = Date.now();
-  const row = await db.prepare('SELECT fails, until FROM logins WHERE id = 1').first();
+async function setup(req, db, url) {
+  const password = String((await body(req)).password || '');
+  if (password.length < 6) throw new Bad('密碼至少要 6 個字');
+  const o = { salt: random(), key: random() };
+  const done = await db.prepare('INSERT INTO owner (id, salt, hash, key) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO NOTHING').bind(o.salt, await stretch(password, o.salt), o.key).run();
+  if (!done.meta.changes) throw new Bad('已經設定過密碼了，請直接登入', 409);
+  return json({ ok: true }, 200, { 'Set-Cookie': await newCookie(o, url) });
+}
+async function login(req, db, url, owner) {
+  if (!owner) throw new Bad('還沒設定密碼', 409);
+  const now = Date.now(), row = await db.prepare('SELECT fails, until FROM logins WHERE id = 1').first();
   if (row && row.until > now) throw new Bad(`試太多次了，請 ${Math.ceil((row.until - now) / 60000)} 分鐘後再試`, 429);
-  const given = String((await body(req)).password || '');
-  if (!same(await sign(env.APP_PASSWORD, 'pw'), await sign(given || ' ', 'pw'))) {
+  const given = String((await body(req)).password || '').slice(0, 200);
+  if (!same(await stretch(given, owner.salt), owner.hash)) {
     const fails = (row && row.until === 0 ? row.fails : 0) + 1;
     await db.prepare('INSERT INTO logins (id, fails, until) VALUES (1, ?1, ?2) ON CONFLICT(id) DO UPDATE SET fails = ?1, until = ?2')
       .bind(fails, fails >= 8 ? now + 15 * 60000 : 0).run();
     throw new Bad('密碼不對', 401);
   }
   await db.prepare('DELETE FROM logins').run();
-  const until = now + DAYS * 864e5;
-  return json({ ok: true }, 200, { 'Set-Cookie': cookie(`${until}.${await sign(env.APP_PASSWORD, 'desk.' + until)}`, DAYS * 86400, url) });
+  return json({ ok: true }, 200, { 'Set-Cookie': await newCookie(owner, url) });
 }
 
+// Anyone may read the shelf and the notes. Everything that writes, and the ISBN lookup, is the owner's.
 async function api(req, env) {
-  const url = new URL(req.url), path = url.pathname.slice(5), method = req.method;
-  // Without a password nothing is served: an address on workers.dev is open to anyone who finds it.
-  if (!env.APP_PASSWORD) throw new Bad('這個 app 還讀不到 APP_PASSWORD。請到 Cloudflare 這個 Worker 的 Settings → Variables and Secrets 新增（不是 Build 裡的變數），名稱要完全一樣，存檔後按 Deploy。', 503);
-  if (env.APP_PASSWORD.length < 8) throw new Bad('讀到 APP_PASSWORD 了，但是太短，至少要 8 個字。請改長一點再按 Deploy。', 503);
-  await ensure(env.DB);
-  const db = env.DB;
-  if (path === 'login' && method === 'POST') return login(req, env, url);
+  const url = new URL(req.url), path = url.pathname.slice(5), method = req.method, db = env.DB;
+  await ensure(db);
+  const owner = await db.prepare('SELECT salt, hash, key FROM owner WHERE id = 1').first();
+  if (path === 'setup' && method === 'POST') return setup(req, db, url);
+  if (path === 'login' && method === 'POST') return login(req, db, url, owner);
   if (path === 'logout' && method === 'POST') return json({ ok: true }, 200, { 'Set-Cookie': cookie('', 0, url) });
-  if (!(await signedIn(req, env))) throw new Bad('請先登入', 401);
+  const mine = await signedIn(req, owner);
+  if (!mine && method !== 'GET') throw new Bad('請先登入', 401);
+  if (!mine && path === 'lookup') throw new Bad('請先登入', 401);
 
   if (path === 'state' && method === 'GET') {
     const [b, n] = await db.batch([db.prepare(`SELECT ${BOOK.join(',')} FROM books`), db.prepare(`SELECT ${NOTE.join(',')} FROM notes`)]);
-    return json({ books: b.results, notes: n.results });
+    return json({ books: b.results, notes: n.results, owner: mine, claimed: !!owner });
   }
   if (path === 'lookup' && method === 'GET') {
     const isbn = cleanIsbn(url.searchParams.get('isbn'));
@@ -153,7 +173,7 @@ async function api(req, env) {
     if (method === 'GET') {
       const c = await db.prepare('SELECT type, data FROM covers WHERE book_id = ?').bind(id).first();
       if (!c) throw new Bad('沒有封面', 404);
-      return new Response(Uint8Array.from(atob(c.data), (x) => x.charCodeAt(0)), { headers: { 'Content-Type': c.type, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
+      return new Response(Uint8Array.from(atob(c.data), (x) => x.charCodeAt(0)), { headers: { 'Content-Type': c.type, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' } });
     }
     if (method === 'PUT') { await saveCover(db, id, photo((await body(req)).image)).run(); return json({ ok: true }); }
     if (method === 'DELETE') { await db.prepare('DELETE FROM covers WHERE book_id = ?').bind(id).run(); return json({ ok: true }); }
