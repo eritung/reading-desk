@@ -29,12 +29,14 @@ let leave = null; // what the current page must put away when it closes
 
 /* ---------- look ---------- */
 const SIZES = [0.86, 0.93, 1, 1.15, 1.32], SIZE_NAMES = ['小', '稍小', '標準', '大', '特大'];
-const look = { size: store.get('size', 2), theme: store.get('theme', 'auto') };
+const LEADS = [0.8, 0.9, 1, 1.15, 1.35], LEAD_NAMES = ['緊', '稍緊', '標準', '寬', '特寬'];
+const look = { size: store.get('size', 2), lead: store.get('lead', 2), theme: store.get('theme', 'auto') };
 const night = matchMedia('(prefers-color-scheme: dark)');
 function dress() {
   const dark = look.theme === 'dark' || (look.theme === 'auto' && night.matches);
   document.documentElement.toggleAttribute('data-dark', dark);
   document.documentElement.style.setProperty('--fs', SIZES[look.size] ?? 1);
+  document.documentElement.style.setProperty('--lh', LEADS[look.lead] ?? 1);
   $('meta[name=theme-color]').content = dark ? '#1B1A19' : '#EFEDE8';
 }
 night.addEventListener('change', dress);
@@ -469,13 +471,16 @@ function year() {
 function settings() {
   const THEMES = [['auto', '跟著手機', '手機轉深色時一起轉'], ['light', '淺色', '白底'], ['dark', '深色', '夜間閱讀']];
   app.innerHTML = `<div class="scroll pad"><div class="topbar"><a class="link" href="#/">← 書櫃</a></div><h1 style="padding:2px calc(20*var(--u)) 12px;line-height:0">${word('set', '設定', 46)}</h1>
-    ${paper('card', '<div style="padding:20px 26px;min-height:130px"><div class="dim" style="font-size:.94rem">01.02  p.48</div><div style="font-size:1.13rem;line-height:1.65">寫信給自己，也是種陪伴。</div></div>', 'form').replace('class="paper form"', 'class="paper" style="margin:0 calc(16*var(--u))"')}
+    ${paper('card', '<div style="padding:20px 26px;min-height:130px"><div class="dim" style="font-size:.94rem">01.02  p.48</div><div class="note" style="border:0;padding:0"><span class="t">寫信給自己，也是種陪伴。讀到喜歡的地方就停下來，記一句，之後翻到還會想起那天。</span></div></div>', 'form').replace('class="paper form"', 'class="paper" style="margin:0 calc(16*var(--u))"')}
     <div style="padding:10px calc(24*var(--u)) 60px"><div class="sec" style="display:flex;justify-content:space-between;border:0;padding:0;margin-top:18px"><label for="fs">字體大小</label><span id="fsn" style="font-weight:500">${SIZE_NAMES[look.size]}</span></div>
     <div style="display:flex;align-items:center;gap:14px"><span aria-hidden="true" style="font-size:15px">字</span><input id="fs" type="range" min="0" max="4" step="1" value="${look.size}"><span aria-hidden="true" style="font-size:28px">字</span></div>
+    <div class="sec" style="display:flex;justify-content:space-between;border:0;padding:0;margin-top:18px"><label for="lh">行距</label><span id="lhn" style="font-weight:500">${LEAD_NAMES[look.lead]}</span></div>
+    <div style="display:flex;align-items:center;gap:14px"><span aria-hidden="true" style="font-size:15px">密</span><input id="lh" type="range" min="0" max="4" step="1" value="${look.lead}"><span aria-hidden="true" style="font-size:15px">鬆</span></div>
     <div class="sec" style="margin-top:14px">外觀</div><div id="th">${THEMES.map(([k, t, n]) => `<button class="opt" data-act="theme" data-v="${k}" aria-pressed="${look.theme === k}"><span class="bx" aria-hidden="true">${look.theme === k ? 'X' : ''}</span><span>${t}</span><small>${n}</small></button>`).join('')}</div>
     ${mine() ? '' : '<div class="sec">編輯</div><a class="opt" style="text-decoration:none" href="#/login"><span></span><span>我是書櫃主人</span><small>登入</small></a><!--'}<div class="sec">資料</div><label class="opt" style="cursor:pointer"><span class="bx" style="border:0;width:0;margin-right:-14px"></span><span>匯入備份或 Notion 紀錄</span><small>選檔案</small><input type="file" id="imp" accept=".json,application/json" hidden></label>
     <button class="opt" data-act="export"><span class="bx" style="border:0;width:0;margin-right:-14px"></span><span>匯出備份</span><small>${S.books.length} 本、${S.notes.length} 則</small></button>
     <button class="opt" data-act="out"><span class="bx" style="border:0;width:0;margin-right:-14px"></span><span>登出</span></button>${mine() ? '' : '-->'}</div></div>`;
+  $('#lh').addEventListener('input', (e) => { look.lead = +e.target.value; store.set('lead', look.lead); $('#lhn').textContent = LEAD_NAMES[look.lead]; dress(); });
   $('#fs').addEventListener('input', (e) => { look.size = +e.target.value; store.set('size', look.size); $('#fsn').textContent = SIZE_NAMES[look.size]; dress(); });
   $('#imp')?.addEventListener('change', async (e) => {
     const file = e.target.files[0]; e.target.value = ''; if (!file) return;
